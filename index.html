@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Fact-Based AI Demo</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;max-width:800px;margin:24px auto;padding:12px}
+    #output{white-space:pre-wrap;border:1px solid #ddd;padding:12px;min-height:180px}
+    input{width:72%;padding:8px;margin-right:6px}
+    button{padding:8px}
+  </style>
+</head>
+<body>
+  <h1>Fact-Based AI — Demo</h1>
+  <p>Asks Wikipedia and summarizes (demo). Not secure if key is in the page.</p>
+  <input id="q" placeholder="Ask a factual question..." />
+  <button onclick="ask()">Ask</button>
+  <div id="output"></div>
+
+  <script>
+    const OPENAI_KEY = "YOUR_OPENAI_API_KEY"; // ← replace (NOT SECURE for public sites)
+
+    async function ask(){
+      const q = document.getElementById('q').value.trim();
+      const out = document.getElementById('output');
+      if(!q){ out.textContent = 'Type a question.'; return; }
+      out.textContent = '⏳ Searching Wikipedia...';
+
+      // 1) Search Wikipedia
+      const sResp = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*`);
+      const sJson = await sResp.json();
+      if(!sJson.query.search.length) { out.textContent = 'No Wikipedia results found.'; return; }
+      const title = sJson.query.search[0].title;
+
+      // 2) Get extract
+      const eResp = await fetch(`https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext&titles=${encodeURIComponent(title)}&format=json&origin=*`);
+      const eJson = await eResp.json();
+      const pages = eJson.query.pages;
+      const page = pages[Object.keys(pages)[0]];
+      const text = (page.extract || '').slice(0,4000);
+
+      out.textContent = '🤖 Summarizing with AI...';
+
+      // 3) Call OpenAI (client-side: key exposed)
+      const aiResp = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {"Content-Type":"application/json","Authorization":`Bearer ${OPENAI_KEY}`},
+        body: JSON.stringify({
+          model: "gpt-3.5-turbo",
+          messages:[
+            {role:"system", content:"You are a factual assistant. Use only the provided text to answer. If not present, say 'I don't know'."},
+            {role:"user", content:`Question: ${q}\n\nWikipedia text:\n${text}`}
+          ],
+          temperature:0
+        })
+      });
+      const aiJson = await aiResp.json();
+      const answer = aiJson.choices?.[0]?.message?.content || "No answer";
+      out.textContent = answer + `\n\nSource: ${title} — https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
+    }
+  </script>
+</body>
+</html>
